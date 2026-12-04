@@ -1,99 +1,83 @@
-// ==========================================
-// 1. 自訂你的自動回覆規則（未來可直接在此修改）
-// ==========================================
-const RULES = [
+// 1. 【關鍵字與私訊對照表】未來新增活動只要在這裡加一行即可！
+const KEYWORD_RULES = [
   {
-    keyword: '+1', // 觸發關鍵字（不分大小寫）
-    replyMessage: '嗨！感謝你的留言 🙌 這是你要的專屬資源連結：https://example.com'
+    keywords: ['路線', '地圖', '行程'], // 只要留言包含其中任何一個字就會觸發
+    reply: '哈囉！這是你索取的專屬旅遊路線與地圖整理 👉 https://你的連結1'
   },
   {
-    keyword: '連結',
-    replyMessage: '哈囉！你要的連結已經幫你準備好囉 👉 https://example.com'
+    keywords: ['優惠', '折扣', '團購'],
+    reply: '感謝支持！專屬粉絲限時優惠碼是【EMILY2026】，結帳連結在這裡 👉 https://你的連結2'
   },
   {
-    keyword: '想知道',
-    replyMessage: '謝謝你的興趣！詳細資訊都整理在這邊囉：https://example.com'
+    keywords: ['+1', '連結'],
+    reply: '收到你的 +1 囉！你要的資訊傳給你了 👉 https://你的連結3'
   }
 ];
 
-// ==========================================
-// 2. 核心處理程式（無需修改）
-// ==========================================
 export default async function handler(req, res) {
-  const VERIFY_TOKEN = process.env.VERIFY_TOKEN;
-  const IG_ACCESS_TOKEN = process.env.IG_ACCESS_TOKEN;
-
-  // 【步驟 A】Meta 後台綁定 Webhook 時的網址驗證 (GET 請求)
+  // === GET 請求：處理 Meta Webhook 網址驗證 ===
   if (req.method === 'GET') {
     const mode = req.query['hub.mode'];
     const token = req.query['hub.verify_token'];
     const challenge = req.query['hub.challenge'];
 
-    if (mode === 'subscribe' && token === VERIFY_TOKEN) {
-      console.log('Webhook 驗證成功！');
+    if (mode === 'subscribe' && token === process.env.VERIFY_TOKEN) {
       return res.status(200).send(challenge);
-    } else {
-      return res.status(403).send('驗證失敗：Token 不符');
     }
+    return res.status(403).send('驗證失敗：Token 不符');
   }
 
-  // 【步驟 B】接收 Instagram 留言通知並自動私訊 (POST 請求)
+  // === POST 請求：接收 IG 留言並比對關鍵字 ===
   if (req.method === 'POST') {
-    const body = req.body;
+    try {
+      const body = req.body;
 
-    // 確認事件來自 Instagram
-    if (body.object === 'instagram') {
-      try {
+      if (body.object === 'instagram') {
         for (const entry of body.entry || []) {
-          const myIgAccountId = entry.id; // 你自己的 IG 商業帳號 ID
-
           for (const change of entry.changes || []) {
-            // 只處理「留言 (comments)」事件
-            if (change.field === 'comments') {
-              const commentData = change.value;
-              const commentId = commentData.id;
-              const commentText = (commentData.text || '').trim();
-              const senderId = commentData.from?.id;
+            // 確認事件為留言（comments）
+            if (change.field === 'comments' && change.value) {
+              const commentId = change.value.id;
+              const commentText = (change.value.text || '').toLowerCase(); // 轉小寫方便比對英文
 
-              // 防呆機制：如果留言者是「你自己」，直接略過（避免無限迴圈）
-              if (!senderId || senderId === myIgAccountId) {
+              // 避免機器人回覆自己的留言造成無限迴圈
+              if (change.value.from && change.value.from.id === entry.id) {
                 continue;
               }
 
-              // 檢查留言是否包含設定的關鍵字
-              const matchedRule = RULES.find(rule =>
-                commentText.toLowerCase().includes(rule.keyword.toLowerCase())
+              // 比對留言內容是否符合 KEYWORD_RULES 裡的任何一組關鍵字
+              const matchedRule = KEYWORD_RULES.find(rule =>
+                rule.keywords.some(kw => commentText.includes(kw.toLowerCase()))
               );
 
-              if (matchedRule) {
-                console.log(`命中關鍵字 [${matchedRule.keyword}]，準備私訊給 Comment ID: ${commentId}`);
-                await sendPrivateReply(myIgAccountId, commentId, matchedRule.replyMessage, IG_ACCESS_TOKEN);
+              // 如果有符合的關鍵字，就發送對應的私人回覆（Private Reply）
+              if (matchedRule && commentId) {
+                await sendPrivateReply(commentId, matchedRule.reply);
               }
             }
           }
         }
-        // 必須在 20 秒內回傳 200 OK 給 Meta，否則 Meta 會以為失敗並重複發送
-        return res.status(200).send('EVENT_RECEIVED');
-      } catch (error) {
-        console.error('處理留言時發生錯誤:', error);
-        return res.status(200).send('EVENT_RECEIVED');
       }
-    }
 
-    return res.status(404).send('Not Found');
+      // 必須在 20 秒內回傳 200 OK 給 Meta，否則 Meta 會重複發送通知
+      return res.status(200).send('EVENT_RECEIVED');
+    } catch (error) {
+      console.error('處理 Webhook 發生錯誤:', error);
+      return res.status(500).send('Internal Server Error');
+    }
   }
 
   return res.status(405).send('Method Not Allowed');
 }
 
-// 呼叫 Instagram Graph API 發送「留言私訊 (Private Reply)」
-async function sendPrivateReply(igUserId, commentId, messageText, accessToken) {
-  const url = `https://graph.facebook.com/v21.0/${igUserId}/messages`;
+// === 呼叫 Instagram Graph API 發送留言私人回覆 ===
+async function sendPrivateReply(commentId, messageText) {
+  const url = `https://graph.instagram.com/v21.0/me/messages`;
 
   const response = await fetch(url, {
     method: 'POST',
     headers: {
-      'Authorization': `Bearer ${accessToken}`,
+      'Authorization': `Bearer ${process.env.IG_ACCESS_TOKEN}`,
       'Content-Type': 'application/json'
     },
     body: JSON.stringify({
@@ -104,8 +88,8 @@ async function sendPrivateReply(igUserId, commentId, messageText, accessToken) {
 
   const data = await response.json();
   if (!response.ok) {
-    console.error('IG 私訊發送失敗:', JSON.stringify(data));
+    console.error('IG 私訊發送失敗:', data);
   } else {
-    console.log('IG 私訊發送成功！Message ID:', data.message_id);
+    console.log('IG 私訊發送成功:', data);
   }
 }
