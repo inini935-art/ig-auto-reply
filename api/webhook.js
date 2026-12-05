@@ -1,4 +1,3 @@
-// === 讀寫 Upstash / Vercel KV 資料庫的輔助函式 ===
 const KV_URL = process.env.KV_REST_API_URL || process.env.STORAGE_REST_API_URL;
 const KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.STORAGE_REST_API_TOKEN;
 const RULES_KEY = 'ig_auto_reply_rules';
@@ -58,7 +57,6 @@ module.exports = async function handler(req, res) {
       return res.status(401).json({ error: '管理密碼錯誤或尚未在 Vercel 設定 ADMIN_PASSWORD' });
     }
 
-    // 1A. 讀取或儲存貼文規則
     if (action === 'rules') {
       if (req.method === 'GET') {
         const rules = await getRules();
@@ -74,11 +72,9 @@ module.exports = async function handler(req, res) {
       }
     }
 
-    // 1B. 讀取 IG 最新貼文清單（供前端下拉選擇 Media ID）
     if (action === 'posts' && req.method === 'GET') {
       try {
         let igAccountId = await kvGet(IG_ACCOUNT_KEY);
-
         if (!igAccountId) {
           const pagesRes = await fetch(
             `https://graph.facebook.com/v21.0/me/accounts?fields=instagram_business_account&access_token=${process.env.IG_ACCESS_TOKEN}`
@@ -90,22 +86,18 @@ module.exports = async function handler(req, res) {
             await kvSet(IG_ACCOUNT_KEY, igAccountId);
           }
         }
-
         if (!igAccountId) {
           return res.status(400).json({
             error: '尚未取得 IG 商業帳號 ID，請先在任一貼文留一則測試言讓系統自動記錄帳號 ID。'
           });
         }
-
         const mediaRes = await fetch(
           `https://graph.facebook.com/v21.0/${igAccountId}/media?fields=id,caption,media_type,permalink,timestamp&limit=20&access_token=${process.env.IG_ACCESS_TOKEN}`
         );
         const mediaData = await mediaRes.json();
-
         if (!mediaRes.ok) {
           return res.status(400).json({ error: mediaData.error?.message || '無法讀取貼文清單' });
         }
-
         return res.status(200).json({ posts: mediaData.data || [] });
       } catch (err) {
         return res.status(500).json({ error: '讀取 IG 貼文發生錯誤' });
@@ -136,7 +128,6 @@ module.exports = async function handler(req, res) {
 
         for (const entry of body.entry || []) {
           const igAccountId = entry.id;
-
           if (igAccountId) {
             kvSet(IG_ACCOUNT_KEY, igAccountId).catch(() => {});
           }
@@ -150,7 +141,6 @@ module.exports = async function handler(req, res) {
 
               console.log('收到留言 - 貼文 Media ID:', incomingMediaId, '內容:', commentText);
 
-              // 排除自己帳號的留言，避免無限迴圈
               if (change.value.from && change.value.from.id === igAccountId) {
                 continue;
               }
@@ -164,14 +154,12 @@ module.exports = async function handler(req, res) {
               });
 
               if (matchedRule && commentId) {
-                // 1. 公開罐頭留言輪播
                 const publicList = (matchedRule.publicReplies || []).filter(t => t.trim());
                 if (publicList.length > 0) {
                   const randomReply = publicList[Math.floor(Math.random() * publicList.length)];
                   await replyToPublicComment(commentId, randomReply);
                 }
 
-                // 2. 發送第一階段私訊
                 if (matchedRule.askConfirmText) {
                   await sendConfirmPrivateReply(
                     igAccountId,
@@ -217,7 +205,6 @@ module.exports = async function handler(req, res) {
   return res.status(405).send('Method Not Allowed');
 };
 
-// === 功能 1：在貼文下方公開回覆罐頭留言 ===
 async function replyToPublicComment(commentId, replyText) {
   const url = `https://graph.facebook.com/v21.0/${commentId}/replies`;
   const response = await fetch(url, {
@@ -232,7 +219,6 @@ async function replyToPublicComment(commentId, replyText) {
   if (!response.ok) console.error('公開留言回覆失敗:', data);
 }
 
-// === 功能 2：發送第一階段私訊（附帶確認按鈕） ===
 async function sendConfirmPrivateReply(igAccountId, commentId, text, payload) {
   const url = `https://graph.facebook.com/v21.0/${igAccountId}/messages`;
   const response = await fetch(url, {
@@ -246,3 +232,33 @@ async function sendConfirmPrivateReply(igAccountId, commentId, text, payload) {
       message: {
         text: text,
         quick_replies: [
+          {
+            content_type: 'text',
+            title: '✅ 我已完成，領取連結',
+            payload: payload
+          }
+        ]
+      }
+    })
+  });
+  const data = await response.json();
+  if (!response.ok) console.error('第一階段私訊發送失敗:', data);
+}
+
+async function sendFinalLinkMessage(igAccountId, recipientUserId, finalText) {
+  const url = `https://graph.facebook.com/v21.0/${igAccountId}/messages`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${process.env.IG_ACCESS_TOKEN}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      recipient: { id: recipientUserId },
+      message: { text: finalText }
+    })
+  });
+  const data = await response.json();
+  if (!response.ok) console.error('最終連結私訊發送失敗:', data);
+}
+// === END ===
