@@ -32,10 +32,13 @@
     <div id="rulesList" class="space-y-4"></div>
   </div>
 
-  <!-- 新增/編輯規則彈窗 -->
-  <div id="ruleModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-50 overflow-y-auto">
-    <div class="bg-white rounded-2xl max-w-2xl w-full p-6 md:p-8 shadow-xl my-8">
-      <h2 id="modalTitle" class="text-xl font-bold mb-5">新增自動回覆規則</h2>
+  <!-- 新增/編輯規則彈窗（已修正為靠上對齊＋內部捲動，表頭與底部按鈕完整顯示） -->
+  <div id="ruleModal" class="fixed inset-0 bg-black/50 hidden items-start justify-center p-4 z-50 overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-6 md:p-7 shadow-xl my-6">
+      <div class="flex items-center justify-between border-b pb-3 mb-4">
+        <h2 id="modalTitle" class="text-xl font-bold text-slate-900">新增自動回覆規則</h2>
+        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600 text-2xl leading-none">&times;</button>
+      </div>
       <input type="hidden" id="editId" />
 
       <div class="space-y-4 text-sm">
