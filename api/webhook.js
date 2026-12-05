@@ -170,24 +170,39 @@ module.exports = async function handler(req, res) {
             }
           }
 
-          // 【情境 B】粉絲在私訊中點擊確認按鈕
+          // 【情境 B】粉絲在私訊中點擊確認按鈕或回覆確認文字
           for (const messagingEvent of entry.messaging || []) {
-            if (messagingEvent.message && !messagingEvent.message.is_echo) {
-              const senderId = messagingEvent.sender.id;
-              const payload = messagingEvent.message.quick_reply?.payload || '';
-              const msgText = (messagingEvent.message.text || '').trim();
+            if (messagingEvent.message?.is_echo) continue;
 
-              let confirmedRule = null;
-              if (payload.startsWith('CONFIRM_')) {
-                const ruleId = payload.replace('CONFIRM_', '');
-                confirmedRule = activeRules.find(r => r.id === ruleId);
-              } else if (['我已完成', '已完成', '已追蹤', '追蹤了'].some(kw => msgText.includes(kw))) {
-                confirmedRule = activeRules[0];
-              }
+            const senderId = messagingEvent.sender?.id;
+            const payload =
+              messagingEvent.message?.quick_reply?.payload ||
+              messagingEvent.postback?.payload ||
+              '';
+            const msgText = (
+              messagingEvent.message?.text ||
+              messagingEvent.postback?.title ||
+              ''
+            ).trim();
 
-              if (confirmedRule && confirmedRule.finalLinkReply && senderId) {
-                await sendFinalLinkMessage(igAccountId, senderId, confirmedRule.finalLinkReply);
-              }
+            if (!senderId || (!payload && !msgText)) continue;
+
+            console.log('收到私訊互動 - senderId:', senderId, 'payload:', payload, 'text:', msgText);
+
+            let confirmedRule = null;
+            if (payload.startsWith('CONFIRM_')) {
+              const ruleId = payload.replace('CONFIRM_', '');
+              confirmedRule = activeRules.find(r => String(r.id) === String(ruleId));
+            }
+            if (!confirmedRule && ['我已完成', '已完成', '領取連結', '已追蹤', '追蹤了'].some(kw => msgText.includes(kw))) {
+              confirmedRule = activeRules[0];
+            }
+
+            if (confirmedRule && confirmedRule.finalLinkReply) {
+              console.log('比對成功，準備發送最終連結給:', senderId);
+              await sendFinalLinkMessage(igAccountId, senderId, confirmedRule.finalLinkReply);
+            } else {
+              console.log('未比對到對應規則，目前啟用規則數:', activeRules.length);
             }
           }
         }
