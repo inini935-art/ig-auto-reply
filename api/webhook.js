@@ -46,7 +46,7 @@ async function saveRules(rules) {
   return await kvSet(RULES_KEY, JSON.stringify(rules));
 }
 
-export default async function handler(req, res) {
+module.exports = async function handler(req, res) {
   const action = req.query.action;
 
   // === 1. 管理後台 API（讀取/儲存規則 & 抓取 IG 貼文） ===
@@ -79,7 +79,6 @@ export default async function handler(req, res) {
       try {
         let igAccountId = await kvGet(IG_ACCOUNT_KEY);
 
-        // 若資料庫尚未快取 IG 帳號 ID，自動透過 Graph API 查詢
         if (!igAccountId) {
           const pagesRes = await fetch(
             `https://graph.facebook.com/v21.0/me/accounts?fields=instagram_business_account&access_token=${process.env.IG_ACCESS_TOKEN}`
@@ -138,7 +137,6 @@ export default async function handler(req, res) {
         for (const entry of body.entry || []) {
           const igAccountId = entry.id;
 
-          // 自動快取你的 IG 商業帳號 ID 供後台讀取貼文使用
           if (igAccountId) {
             kvSet(IG_ACCOUNT_KEY, igAccountId).catch(() => {});
           }
@@ -157,7 +155,6 @@ export default async function handler(req, res) {
                 continue;
               }
 
-              // 比對貼文 ID（指定 mediaId 必須相符；留空則全貼文通用）與關鍵字
               const matchedRule = activeRules.find(rule => {
                 const mediaMatch = !rule.mediaId || rule.mediaId === incomingMediaId;
                 const keywordMatch = (rule.keywords || []).some(kw =>
@@ -167,14 +164,14 @@ export default async function handler(req, res) {
               });
 
               if (matchedRule && commentId) {
-                // 1. 公開罐頭留言輪播（拉高貼文互動數）
+                // 1. 公開罐頭留言輪播
                 const publicList = (matchedRule.publicReplies || []).filter(t => t.trim());
                 if (publicList.length > 0) {
                   const randomReply = publicList[Math.floor(Math.random() * publicList.length)];
                   await replyToPublicComment(commentId, randomReply);
                 }
 
-                // 2. 發送第一階段私訊（請對方確認已完成，點擊按鈕領取連結）
+                // 2. 發送第一階段私訊
                 if (matchedRule.askConfirmText) {
                   await sendConfirmPrivateReply(
                     igAccountId,
@@ -187,7 +184,7 @@ export default async function handler(req, res) {
             }
           }
 
-          // 【情境 B】粉絲在私訊中點擊「✅ 我已完成，領取連結」按鈕
+          // 【情境 B】粉絲在私訊中點擊確認按鈕
           for (const messagingEvent of entry.messaging || []) {
             if (messagingEvent.message && !messagingEvent.message.is_echo) {
               const senderId = messagingEvent.sender.id;
@@ -218,7 +215,7 @@ export default async function handler(req, res) {
   }
 
   return res.status(405).send('Method Not Allowed');
-}
+};
 
 // === 功能 1：在貼文下方公開回覆罐頭留言 ===
 async function replyToPublicComment(commentId, replyText) {
@@ -249,14 +246,3 @@ async function sendConfirmPrivateReply(igAccountId, commentId, text, payload) {
       message: {
         text: text,
         quick_replies: [
-          {
-            content_type: 'text',
-            title: '✅ 我已完成，領取連結',
-            payload: payload
-          }
-        ]
-      }
-    })
-  });
-  const data = await response.json();
-  if (!response.ok) console.error('第一階段私訊發送失敗
