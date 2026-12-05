@@ -8,6 +8,12 @@ function getCleanToken() {
   return raw.trim().replace(/^["']|["']$/g, '');
 }
 
+function getApiBase(token) {
+  return token.startsWith('IGAA')
+    ? 'https://graph.instagram.com/v21.0'
+    : 'https://graph.facebook.com/v21.0';
+}
+
 function cleanId(val) {
   if (!val) return '';
   return String(val).trim().replace(/^["']+|["']+$/g, '');
@@ -61,7 +67,7 @@ async function saveRules(rules) {
 module.exports = async function handler(req, res) {
   const action = req.query.action;
 
-  // === 1. 管理後台 API（讀取/儲存規則 & 抓取 IG 貼文） ===
+  // === 1. 管理後台 API ===
   if (action === 'rules' || action === 'posts') {
     const adminPwd = process.env.ADMIN_PASSWORD;
     const providedPwd = req.headers['x-admin-password'];
@@ -92,8 +98,10 @@ module.exports = async function handler(req, res) {
       }
 
       try {
+        const base = getApiBase(token);
+        const target = token.startsWith('IGAA') ? 'me' : HARDCODED_IG_ID;
         const mediaRes = await fetch(
-          `https://graph.facebook.com/v21.0/${HARDCODED_IG_ID}/media?fields=id,caption,media_type,permalink,timestamp&limit=20&access_token=${encodeURIComponent(token)}`
+          `${base}/${target}/media?fields=id,caption,media_type,permalink,timestamp&limit=20&access_token=${encodeURIComponent(token)}`
         );
         const mediaData = await mediaRes.json();
         if (!mediaRes.ok) {
@@ -168,7 +176,6 @@ module.exports = async function handler(req, res) {
               }
             }
 
-            // 相容部分帳號私訊走 entry.changes (field === 'messages') 的格式
             if (change.field === 'messages' && change.value) {
               const val = change.value;
               const senderId = cleanId(val.sender?.id);
@@ -180,7 +187,7 @@ module.exports = async function handler(req, res) {
             }
           }
 
-          // 【情境 B】標準 entry.messaging 格式（點擊快速回覆按鈕或回覆文字）
+          // 【情境 B】標準 entry.messaging 格式
           for (const messagingEvent of entry.messaging || []) {
             if (messagingEvent.message?.is_echo) continue;
             const senderId = cleanId(messagingEvent.sender?.id);
@@ -234,7 +241,8 @@ async function handleSecondStageReply(igAccountId, senderId, payload, msgText, a
 
 async function replyToPublicComment(commentId, replyText) {
   const token = getCleanToken();
-  const url = `https://graph.facebook.com/v21.0/${commentId}/replies`;
+  const base = getApiBase(token);
+  const url = `${base}/${commentId}/replies`;
   const response = await fetch(url, {
     method: 'POST',
     headers: {
@@ -249,7 +257,9 @@ async function replyToPublicComment(commentId, replyText) {
 
 async function sendConfirmPrivateReply(igAccountId, commentId, text, payload) {
   const token = getCleanToken();
-  const url = `https://graph.facebook.com/v21.0/${igAccountId}/messages`;
+  const base = getApiBase(token);
+  const target = token.startsWith('IGAA') ? 'me' : igAccountId;
+  const url = `${base}/${target}/messages`;
   const response = await fetch(url, {
     method: 'POST',
     headers: {
@@ -276,7 +286,9 @@ async function sendConfirmPrivateReply(igAccountId, commentId, text, payload) {
 
 async function sendFinalLinkMessage(igAccountId, recipientUserId, finalText) {
   const token = getCleanToken();
-  const url = `https://graph.facebook.com/v21.0/${igAccountId}/messages`;
+  const base = getApiBase(token);
+  const target = token.startsWith('IGAA') ? 'me' : igAccountId;
+  const url = `${base}/${target}/messages`;
   const response = await fetch(url, {
     method: 'POST',
     headers: {
