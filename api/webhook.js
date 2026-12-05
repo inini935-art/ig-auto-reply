@@ -121,7 +121,8 @@ module.exports = async function handler(req, res) {
   // === 3. 接收 IG 留言與私訊確認互動 (POST) ===
   if (req.method === 'POST') {
     try {
-      const body = req.body;
+      const body = req.body || {};
+      console.log('WEBHOOK_RAW:', JSON.stringify(body));
 
       if (body.object === 'instagram') {
         const allRules = await getRules();
@@ -136,8 +137,6 @@ module.exports = async function handler(req, res) {
               const commentId = change.value.id;
               const commentText = (change.value.text || '').toLowerCase();
               const incomingMediaId = change.value.media?.id || '';
-
-              console.log('收到留言 - 貼文 Media ID:', incomingMediaId, '內容:', commentText);
 
               if (change.value.from && cleanId(change.value.from.id) === igAccountId) {
                 continue;
@@ -168,13 +167,25 @@ module.exports = async function handler(req, res) {
                 }
               }
             }
+
+            // 相容部分帳號私訊走 entry.changes (field === 'messages') 的格式
+            if (change.field === 'messages' && change.value) {
+              const val = change.value;
+              const senderId = cleanId(val.sender?.id);
+              if (senderId && senderId !== igAccountId) {
+                const payload = val.message?.quick_reply?.payload || val.postback?.payload || '';
+                const msgText = (val.message?.text || val.postback?.title || '').trim();
+                await handleSecondStageReply(igAccountId, senderId, payload, msgText, activeRules);
+              }
+            }
           }
 
-          // 【情境 B】粉絲在私訊中點擊確認按鈕或回覆確認文字
+          // 【情境 B】標準 entry.messaging 格式（點擊快速回覆按鈕或回覆文字）
           for (const messagingEvent of entry.messaging || []) {
             if (messagingEvent.message?.is_echo) continue;
+            const senderId = cleanId(messagingEvent.sender?.id);
+            if (!senderId || senderId === igAccountId) continue;
 
-            const senderId = messagingEvent.sender?.id;
             const payload =
               messagingEvent.message?.quick_reply?.payload ||
               messagingEvent.postback?.payload ||
@@ -185,24 +196,8 @@ module.exports = async function handler(req, res) {
               ''
             ).trim();
 
-            if (!senderId || (!payload && !msgText)) continue;
-
-            console.log('收到私訊互動 - senderId:', senderId, 'payload:', payload, 'text:', msgText);
-
-            let confirmedRule = null;
-            if (payload.startsWith('CONFIRM_')) {
-              const ruleId = payload.replace('CONFIRM_', '');
-              confirmedRule = activeRules.find(r => String(r.id) === String(ruleId));
-            }
-            if (!confirmedRule && ['我已完成', '已完成', '領取連結', '已追蹤', '追蹤了'].some(kw => msgText.includes(kw))) {
-              confirmedRule = activeRules[0];
-            }
-
-            if (confirmedRule && confirmedRule.finalLinkReply) {
-              console.log('比對成功，準備發送最終連結給:', senderId);
-              await sendFinalLinkMessage(igAccountId, senderId, confirmedRule.finalLinkReply);
-            } else {
-              console.log('未比對到對應規則，目前啟用規則數:', activeRules.length);
+            if (payload || msgText) {
+              await handleSecondStageReply(igAccountId, senderId, payload, msgText, activeRules);
             }
           }
         }
@@ -217,6 +212,25 @@ module.exports = async function handler(req, res) {
 
   return res.status(405).send('Method Not Allowed');
 };
+
+async function handleSecondStageReply(igAccountId, senderId, payload, msgText, activeRules) {
+  console.log('處理私訊互動 -> senderId:', senderId, 'payload:', payload, 'text:', msgText);
+  let confirmedRule = null;
+
+  if (payload.startsWith('CONFIRM_')) {
+    const ruleId = payload.replace('CONFIRM_', '');
+    confirmedRule = activeRules.find(r => String(r.id) === String(ruleId));
+  }
+  if (!confirmedRule && ['我已完成', '已完成', '領取連結', '已追蹤', '追蹤了'].some(kw => msgText.includes(kw))) {
+    confirmedRule = activeRules[0];
+  }
+
+  if (confirmedRule && confirmedRule.finalLinkReply) {
+    await sendFinalLinkMessage(igAccountId, senderId, confirmedRule.finalLinkReply);
+  } else {
+    console.log('未匹配第二段規則，目前啟用規則數:', activeRules.length);
+  }
+}
 
 async function replyToPublicComment(commentId, replyText) {
   const token = getCleanToken();
@@ -275,6 +289,10 @@ async function sendFinalLinkMessage(igAccountId, recipientUserId, finalText) {
     })
   });
   const data = await response.json();
-  if (!response.ok) console.error('最終連結私訊發送失敗:', data);
+  if (!response.ok) {
+    console.error('最終連結私訊發送失敗:', JSON.stringify(data));
+  } else {
+    console.log('最終連結私訊發送成功:', JSON.stringify(data));
+  }
 }
 // === END ===
