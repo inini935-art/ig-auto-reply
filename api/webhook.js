@@ -101,7 +101,7 @@ module.exports = async function handler(req, res) {
         const base = getApiBase(token);
         const target = token.startsWith('IGAA') ? 'me' : HARDCODED_IG_ID;
         const mediaRes = await fetch(
-          `${base}/${target}/media?fields=id,caption,media_type,permalink,timestamp&limit=20&access_token=${encodeURIComponent(token)}`
+          `${base}/${target}/media?fields=id,caption,media_type,permalink,timestamp&limit=50&access_token=${encodeURIComponent(token)}`
         );
         const mediaData = await mediaRes.json();
         if (!mediaRes.ok) {
