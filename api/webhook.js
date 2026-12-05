@@ -72,7 +72,7 @@ export default async function handler(req, res) {
 
 // === 呼叫 Instagram Graph API 發送留言私人回覆 ===
 async function sendPrivateReply(commentId, messageText) {
-  const url = `https://graph.instagram.com/v21.0/me/messages`;
+  const url = `https://graph.facebook.com/v21.0/me/messages`;
 
   const response = await fetch(url, {
     method: 'POST',
