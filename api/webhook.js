@@ -1,10 +1,16 @@
 const KV_URL = process.env.KV_REST_API_URL || process.env.STORAGE_REST_API_URL;
 const KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.STORAGE_REST_API_TOKEN;
 const RULES_KEY = 'ig_auto_reply_rules';
+const IG_ACCOUNT_KEY = 'ig_business_account_id_clean';
 
 function getCleanToken() {
   const raw = process.env.IG_ACCESS_TOKEN || '';
   return raw.trim().replace(/^["']|["']$/g, '');
+}
+
+function cleanId(val) {
+  if (!val) return '';
+  return String(val).trim().replace(/^["']+|["']+$/g, '');
 }
 
 async function kvGet(key) {
@@ -33,6 +39,23 @@ async function kvSet(key, value) {
     body: JSON.stringify(payload)
   });
   return res.ok;
+}
+
+async function getIgAccountId(token) {
+  const cached = cleanId(await kvGet(IG_ACCOUNT_KEY));
+  if (cached && /^\d+$/.test(cached)) return cached;
+
+  const pagesRes = await fetch(
+    `https://graph.facebook.com/v21.0/me/accounts?fields=instagram_business_account&access_token=${encodeURIComponent(token)}`
+  );
+  const pagesData = await pagesRes.json();
+  const pageWithIg = (pagesData.data || []).find(p => p.instagram_business_account?.id);
+  if (pageWithIg) {
+    const foundId = cleanId(pageWithIg.instagram_business_account.id);
+    await kvSet(IG_ACCOUNT_KEY, foundId);
+    return foundId;
+  }
+  return '';
 }
 
 async function getRules() {
@@ -77,7 +100,7 @@ module.exports = async function handler(req, res) {
       }
     }
 
-    // 1B. 讀取 IG 最新貼文清單
+    // 1B. 讀取 IG 最新貼文清單（使用 EAA 權杖對應的 graph.facebook.com 端點）
     if (action === 'posts' && req.method === 'GET') {
       const token = getCleanToken();
       if (!token) {
@@ -85,8 +108,15 @@ module.exports = async function handler(req, res) {
       }
 
       try {
+        const igAccountId = await getIgAccountId(token);
+        if (!igAccountId) {
+          return res.status(400).json({
+            error: '無法透過粉絲專頁找到連結的 IG 商業帳號，請確認 EAA 權杖有勾選 pages_show_list 與 instagram_basic 權限。'
+          });
+        }
+
         const mediaRes = await fetch(
-          `https://graph.instagram.com/v21.0/me/media?fields=id,caption,media_type,permalink,timestamp&limit=20&access_token=${encodeURIComponent(token)}`
+          `https://graph.facebook.com/v21.0/${igAccountId}/media?fields=id,caption,media_type,permalink,timestamp&limit=20&access_token=${encodeURIComponent(token)}`
         );
         const mediaData = await mediaRes.json();
         if (!mediaRes.ok) {
@@ -121,7 +151,10 @@ module.exports = async function handler(req, res) {
         const activeRules = allRules.filter(r => r.enabled !== false);
 
         for (const entry of body.entry || []) {
-          const igAccountId = entry.id;
+          const igAccountId = cleanId(entry.id);
+          if (igAccountId && /^\d+$/.test(igAccountId)) {
+            kvSet(IG_ACCOUNT_KEY, igAccountId).catch(() => {});
+          }
 
           // 【情境 A】貼文下方新留言
           for (const change of entry.changes || []) {
@@ -133,7 +166,7 @@ module.exports = async function handler(req, res) {
               console.log('收到留言 - 貼文 Media ID:', incomingMediaId, '內容:', commentText);
 
               // 排除自己帳號的留言，避免無限迴圈
-              if (change.value.from && change.value.from.id === igAccountId) {
+              if (change.value.from && cleanId(change.value.from.id) === igAccountId) {
                 continue;
               }
 
@@ -156,6 +189,7 @@ module.exports = async function handler(req, res) {
                 // 2. 發送第一階段私訊（附帶確認按鈕）
                 if (matchedRule.askConfirmText) {
                   await sendConfirmPrivateReply(
+                    igAccountId,
                     commentId,
                     matchedRule.askConfirmText,
                     `CONFIRM_${matchedRule.id}`
@@ -181,7 +215,7 @@ module.exports = async function handler(req, res) {
               }
 
               if (confirmedRule && confirmedRule.finalLinkReply && senderId) {
-                await sendFinalLinkMessage(senderId, confirmedRule.finalLinkReply);
+                await sendFinalLinkMessage(igAccountId, senderId, confirmedRule.finalLinkReply);
               }
             }
           }
@@ -200,7 +234,7 @@ module.exports = async function handler(req, res) {
 
 async function replyToPublicComment(commentId, replyText) {
   const token = getCleanToken();
-  const url = `https://graph.instagram.com/v21.0/${commentId}/replies`;
+  const url = `https://graph.facebook.com/v21.0/${commentId}/replies`;
   const response = await fetch(url, {
     method: 'POST',
     headers: {
@@ -213,9 +247,9 @@ async function replyToPublicComment(commentId, replyText) {
   if (!response.ok) console.error('公開留言回覆失敗:', data);
 }
 
-async function sendConfirmPrivateReply(commentId, text, payload) {
+async function sendConfirmPrivateReply(igAccountId, commentId, text, payload) {
   const token = getCleanToken();
-  const url = `https://graph.instagram.com/v21.0/me/messages`;
+  const url = `https://graph.facebook.com/v21.0/${igAccountId}/messages`;
   const response = await fetch(url, {
     method: 'POST',
     headers: {
@@ -240,9 +274,9 @@ async function sendConfirmPrivateReply(commentId, text, payload) {
   if (!response.ok) console.error('第一階段私訊發送失敗:', data);
 }
 
-async function sendFinalLinkMessage(recipientUserId, finalText) {
+async function sendFinalLinkMessage(igAccountId, recipientUserId, finalText) {
   const token = getCleanToken();
-  const url = `https://graph.instagram.com/v21.0/me/messages`;
+  const url = `https://graph.facebook.com/v21.0/${igAccountId}/messages`;
   const response = await fetch(url, {
     method: 'POST',
     headers: {
