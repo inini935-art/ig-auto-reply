@@ -21,12 +21,14 @@
     <div class="flex flex-wrap items-center justify-between gap-4 mb-8">
       <div>
         <h1 class="text-2xl font-bold text-slate-900">IG 貼文自動回覆與導流設定</h1>
-        <p class="text-sm text-slate-500 mt-1">支援指定貼文過濾、公開罐頭留言輪播、兩段式私訊確認給連結</p>
+        <p class="text-sm text-slate-500 mt-1">支援一鍵載入 IG 貼文、公開罐頭留言輪播、兩段式私訊確認給連結</p>
       </div>
-      <button onclick="openModal()" class="bg-pink-600 hover:bg-pink-700 text-white font-medium px-5 py-2.5 rounded-xl shadow-sm transition">+ 新增貼文規則</button>
+      <div class="flex gap-2">
+        <button onclick="logout()" class="px-4 py-2.5 text-sm rounded-xl border border-slate-300 text-slate-600 hover:bg-slate-100">登出</button>
+        <button onclick="openModal()" class="bg-pink-600 hover:bg-pink-700 text-white font-medium px-5 py-2.5 rounded-xl shadow-sm transition">+ 新增貼文規則</button>
+      </div>
     </div>
 
-    <!-- 規則列表 -->
     <div id="rulesList" class="space-y-4"></div>
   </div>
 
@@ -43,9 +45,15 @@
         </div>
 
         <div>
-          <label class="block font-semibold mb-1">2. 指定貼文 ID（選填，留空代表「所有貼文」皆適用）</label>
-          <input id="mediaId" type="text" placeholder="輸入純數字貼文 Media ID（留空則全帳號通用）" class="w-full px-3.5 py-2 border border-slate-300 rounded-lg" />
-          <p class="text-xs text-slate-400 mt-1">提示：若有多篇活動要各自回覆不同連結，可在此填入該貼文的 Media ID（可在 Vercel Logs 的留言封包中看到 media.id）。</p>
+          <div class="flex items-center justify-between mb-1">
+            <label class="font-semibold">2. 指定貼文（選填，留空代表「所有貼文」通用）</label>
+            <button type="button" onclick="loadIgPosts()" id="loadPostsBtn" class="text-xs bg-purple-50 text-purple-700 hover:bg-purple-100 px-2.5 py-1 rounded-md font-medium">🔄 載入我的 IG 最新貼文</button>
+          </div>
+          <select id="postSelector" onchange="selectPost()" class="w-full px-3.5 py-2 border border-slate-300 rounded-lg mb-2 hidden bg-slate-50">
+            <option value="">-- 請選擇一篇貼文（自動填入 Media ID） --</option>
+          </select>
+          <input id="mediaId" type="text" placeholder="點上方按鈕選擇貼文，或留空套用至全部貼文" class="w-full px-3.5 py-2 border border-slate-300 rounded-lg" />
+          <p id="postLoadMsg" class="text-xs text-slate-400 mt-1">點擊右上角「載入我的 IG 最新貼文」即可直接從清單選取貼文。</p>
         </div>
 
         <div>
@@ -59,7 +67,7 @@
         </div>
 
         <div>
-          <label class="block font-semibold mb-1">5. 第一階段私訊（請對方確認已完成，系統會自動附上「✅ 我已完成，領取連結」按鈕）</label>
+          <label class="block font-semibold mb-1">5. 第一階段私訊（請對方確認已完成，系統自動附上「✅ 我已完成，領取連結」按鈕）</label>
           <textarea id="askConfirmText" rows="3" placeholder="哈囉！感謝留言 💛 請確認你已經「追蹤帳號」並「按讚貼文」，點擊下方按鈕我就立刻把專屬連結傳給你！" class="w-full px-3.5 py-2 border border-slate-300 rounded-lg"></textarea>
         </div>
 
@@ -106,6 +114,53 @@
       }
     }
 
+    function logout() {
+      localStorage.removeItem('ig_admin_pwd');
+      location.reload();
+    }
+
+    async function loadIgPosts() {
+      const btn = document.getElementById('loadPostsBtn');
+      const msg = document.getElementById('postLoadMsg');
+      const selector = document.getElementById('postSelector');
+      btn.textContent = '載入中...';
+      btn.disabled = true;
+
+      try {
+        const res = await fetch('/api/webhook?action=posts', {
+          headers: { 'x-admin-password': password }
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          msg.textContent = '讀取失敗：' + (data.error || '請確認權杖權限');
+          msg.className = 'text-xs text-red-500 mt-1';
+        } else {
+          const posts = data.posts || [];
+          selector.innerHTML = '<option value="">-- 請選擇一篇貼文（或保留空白套用全部） --</option>' +
+            posts.map(p => {
+              const title = (p.caption || '無文字貼文').replace(/\n/g, ' ').slice(0, 32);
+              const date = p.timestamp ? p.timestamp.slice(0, 10) : '';
+              return `<option value="${p.id}">[${date}] ${title}... (ID: ${p.id})</option>`;
+            }).join('');
+          selector.classList.remove('hidden');
+          msg.textContent = `成功載入最近 ${posts.length} 篇貼文！請從上方下拉選單點選。`;
+          msg.className = 'text-xs text-emerald-600 mt-1';
+        }
+      } catch (e) {
+        msg.textContent = '連線失敗，請稍後再試';
+      } finally {
+        btn.textContent = '🔄 載入我的 IG 最新貼文';
+        btn.disabled = false;
+      }
+    }
+
+    function selectPost() {
+      const val = document.getElementById('postSelector').value;
+      if (val) {
+        document.getElementById('mediaId').value = val;
+      }
+    }
+
     function renderRules() {
       const container = document.getElementById('rulesList');
       if (rules.length === 0) {
@@ -115,12 +170,12 @@
       container.innerHTML = rules.map(r => `
         <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div class="space-y-1.5">
-            <div class="flex items-center gap-2.5">
+            <div class="flex flex-wrap items-center gap-2">
               <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full ${r.enabled !== false ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}">
                 ${r.enabled !== false ? '運作中' : '已暫停'}
               </span>
               <h3 class="font-bold text-lg text-slate-900">${r.name || '未命名規則'}</h3>
-              <span class="text-xs text-slate-400 bg-slate-100 px-2 py-0.5 rounded">${r.mediaId ? '指定貼文: ' + r.mediaId : '全貼文通用'}</span>
+              <span class="text-xs text-slate-500 bg-slate-100 px-2 py-0.5 rounded">${r.mediaId ? '指定貼文: ' + r.mediaId : '全貼文通用'}</span>
             </div>
             <p class="text-sm text-slate-600">關鍵字：${(r.keywords || []).map(k => `<span class="inline-block bg-pink-50 text-pink-700 px-2 py-0.5 rounded font-medium mr-1">${k}</span>`).join('')}</p>
             <p class="text-xs text-slate-500 truncate max-w-xl">最終連結回覆：${r.finalLinkReply || ''}</p>
