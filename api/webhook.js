@@ -67,22 +67,44 @@ async function saveRules(rules) {
 module.exports = async function handler(req, res) {
   const action = req.query.action;
 
-  // === 0. 一鍵啟用 IG 帳號私訊與留言 Webhook 訂閱 ===
+  // === 0. 一鍵啟用 IG 帳號與連結粉絲專頁的私訊 Webhook 訂閱 ===
   if (action === 'subscribe') {
     const token = getCleanToken();
     if (!token) {
       return res.status(400).json({ error: '尚未設定 IG_ACCESS_TOKEN' });
     }
     const base = getApiBase(token);
+    const results = {};
+
+    // 1) 訂閱 IG 帳號層級
     const target = token.startsWith('IGAA') ? 'me' : HARDCODED_IG_ID;
-    const subRes = await fetch(
+    const igSubRes = await fetch(
       `${base}/${target}/subscribed_apps?subscribed_fields=comments,messages&access_token=${encodeURIComponent(token)}`,
       { method: 'POST' }
     );
-    const subData = await subRes.json();
-    return res.status(subRes.status).json({
+    results.igAccount = await igSubRes.json();
+
+    // 2) 若為 EAA 權杖，同時查詢連結的 Facebook 粉絲專頁並訂閱私訊事件
+    if (!token.startsWith('IGAA')) {
+      const meRes = await fetch(
+        `https://graph.facebook.com/v21.0/me?fields=id,name,access_token&access_token=${encodeURIComponent(token)}`
+      );
+      const meData = await meRes.json();
+      results.connectedObject = { id: meData.id, name: meData.name };
+
+      if (meData.id) {
+        const pageToken = meData.access_token || token;
+        const pageSubRes = await fetch(
+          `https://graph.facebook.com/v21.0/${meData.id}/subscribed_apps?subscribed_fields=messages,messaging_postbacks,feed&access_token=${encodeURIComponent(pageToken)}`,
+          { method: 'POST' }
+        );
+        results.pageSubscription = await pageSubRes.json();
+      }
+    }
+
+    return res.status(200).json({
       tokenType: token.startsWith('IGAA') ? 'IGAA (Instagram Login)' : 'EAA (Facebook Login)',
-      metaResponse: subData
+      results
     });
   }
 
