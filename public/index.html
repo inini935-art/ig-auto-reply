@@ -21,7 +21,7 @@
     <div class="flex flex-wrap items-center justify-between gap-4 mb-8">
       <div>
         <h1 class="text-2xl font-bold text-slate-900">IG 貼文自動回覆與導流設定</h1>
-        <p class="text-sm text-slate-500 mt-1">支援一鍵載入 IG 貼文、公開罐頭留言輪播、兩段式私訊確認給連結</p>
+        <p class="text-sm text-slate-500 mt-1">支援一鍵載入 IG 貼文、公開罐頭留言輪播、留言關鍵字直接私訊給連結</p>
       </div>
       <div class="flex gap-2">
         <button onclick="logout()" class="px-4 py-2.5 text-sm rounded-xl border border-slate-300 text-slate-600 hover:bg-slate-100">登出</button>
@@ -69,12 +69,12 @@
         </div>
 
         <div>
-          <label class="block font-semibold mb-1">5. 第一階段私訊 <span class="text-red-500">*必填</span>（請對方確認已完成，系統自動附上「✅ 我已完成，領取連結」按鈕）</label>
+          <label class="block font-semibold mb-1">5. 私訊開場／感謝語 <span class="text-red-500">*必填</span>（留言觸發後，會與下方最終連結合併寄出）</label>
           <textarea id="askConfirmText" rows="3" required class="w-full px-3.5 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-pink-500"></textarea>
         </div>
 
         <div>
-          <label class="block font-semibold mb-1">6. 第二階段私訊 <span class="text-red-500">*必填</span>（粉絲點擊確認按鈕後，真正發送的資訊與連結）</label>
+          <label class="block font-semibold mb-1">6. 私訊最終資訊與連結 <span class="text-red-500">*必填</span>（留言後直接發送給對方的資訊與連結）</label>
           <textarea id="finalLinkReply" rows="3" required class="w-full px-3.5 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-pink-500"></textarea>
         </div>
       </div>
@@ -94,21 +94,9 @@
     const DEFAULTS = {
       keywords: '+1, 路線, 連結',
       publicReplies: '已私訊你囉！請去查看訊息匣（沒看到記得點陌生訊息）✨\n傳給你囉！快去私訊收件匣看看吧 📩\n收到！資訊已經幫你送到私訊囉 👇',
-      askConfirmText: '哈囉！感謝留言 💛 請確認你已經「追蹤帳號」並「按讚貼文」，點擊下方按鈕我就立刻把專屬連結傳給你！',
-      finalLinkReply: '太棒了！這是你要的專屬整理與連結 👉 https://...'
+      askConfirmText: '哈囉！感謝你對這篇貼文的喜歡與留言 💛 幫你把整理好的資訊傳過來囉！',
+      finalLinkReply: '專屬資訊與連結在這裡 👉 https://...'
     };
-
-    function normalizeRules(raw) {
-      let parsed = raw;
-      try {
-        while (typeof parsed === 'string') {
-          parsed = JSON.parse(parsed);
-        }
-      } catch (e) {
-        return [];
-      }
-      return Array.isArray(parsed) ? parsed : [];
-    }
 
     if (password) {
       document.getElementById('pwdInput').value = password;
@@ -125,7 +113,7 @@
         password = pwd;
         localStorage.setItem('ig_admin_pwd', pwd);
         const data = await res.json();
-        rules = normalizeRules(data.rules);
+        rules = data.rules || [];
         document.getElementById('loginBox').classList.add('hidden');
         document.getElementById('mainApp').classList.remove('hidden');
         renderRules();
@@ -160,7 +148,7 @@
           msg.textContent = '讀取失敗：' + (data.error || '請確認權杖權限');
           msg.className = 'text-xs text-red-500 mt-1';
         } else {
-          cachedPosts = Array.isArray(data.posts) ? data.posts : [];
+          cachedPosts = data.posts || [];
           renderPostOptions(currentVal);
           msg.textContent = `已載入最近 ${cachedPosts.length} 篇貼文，請從上方下拉選單點選（不可手動修改數字）。`;
           msg.className = 'text-xs text-emerald-600 mt-1';
@@ -191,7 +179,6 @@
     }
 
     function renderRules() {
-      rules = normalizeRules(rules);
       const container = document.getElementById('rulesList');
       if (rules.length === 0) {
         container.innerHTML = '<div class="bg-white p-10 rounded-2xl border border-dashed border-slate-300 text-center text-slate-500">目前還沒有設定任何規則，點擊右上角「+ 新增貼文規則」開始建立！</div>';
@@ -208,7 +195,7 @@
               <span class="text-xs text-slate-500 bg-slate-100 px-2 py-0.5 rounded">${r.mediaId ? '指定貼文: ' + r.mediaId : '全貼文通用'}</span>
             </div>
             <p class="text-sm text-slate-600">關鍵字：${(r.keywords || []).map(k => `<span class="inline-block bg-pink-50 text-pink-700 px-2 py-0.5 rounded font-medium mr-1">${k}</span>`).join('')}</p>
-            <p class="text-xs text-slate-500 truncate max-w-xl">最終連結回覆：${r.finalLinkReply || ''}</p>
+            <p class="text-xs text-slate-500 truncate max-w-xl">私訊回覆：${r.finalLinkReply || ''}</p>
           </div>
           <div class="flex items-center gap-2 shrink-0">
             <button onclick="toggleRule('${r.id}')" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 hover:bg-slate-50">
@@ -224,7 +211,7 @@
     function openModal(rule = null) {
       document.getElementById('editId').value = rule ? rule.id : '';
       document.getElementById('modalTitle').textContent = rule ? '編輯自動回覆規則' : '新增自動回覆規則';
-      document.getElementById('ruleName').value = rule ? (rule.name || '') : '';
+      document.getElementById('ruleName').value = rule ? rule.name : '';
 
       const targetMediaId = rule ? (rule.mediaId || '') : '';
       renderPostOptions(targetMediaId);
@@ -247,13 +234,11 @@
     }
 
     function editRule(id) {
-      rules = normalizeRules(rules);
       const r = rules.find(item => item.id === id);
       if (r) openModal(r);
     }
 
     async function saveRule() {
-      rules = normalizeRules(rules);
       const keywordsRaw = document.getElementById('keywords').value.trim();
       const publicRaw = document.getElementById('publicReplies').value.trim();
       const askConfirmText = document.getElementById('askConfirmText').value.trim();
@@ -288,7 +273,6 @@
     }
 
     async function toggleRule(id) {
-      rules = normalizeRules(rules);
       const r = rules.find(item => item.id === id);
       if (r) {
         r.enabled = r.enabled === false;
@@ -298,7 +282,7 @@
 
     async function deleteRule(id) {
       if (!confirm('確定要刪除這條規則嗎？')) return;
-      rules = normalizeRules(rules).filter(item => item.id !== id);
+      rules = rules.filter(item => item.id !== id);
       await syncToServer();
     }
 
