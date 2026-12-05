@@ -1,7 +1,7 @@
 // 1. 【關鍵字與私訊對照表】未來新增活動只要在這裡加一行即可！
 const KEYWORD_RULES = [
   {
-    keywords: ['路線', '地圖', '行程'], // 只要留言包含其中任何一個字就會觸發
+    keywords: ['路線', '地圖', '行程'],
     reply: '哈囉！這是你索取的專屬旅遊路線與地圖整理 👉 https://你的連結1'
   },
   {
@@ -34,32 +34,32 @@ export default async function handler(req, res) {
 
       if (body.object === 'instagram') {
         for (const entry of body.entry || []) {
+          const igAccountId = entry.id; // 自動取得你的 IG 商業帳號 ID
+
           for (const change of entry.changes || []) {
-            // 確認事件為留言（comments）
             if (change.field === 'comments' && change.value) {
               const commentId = change.value.id;
-              const commentText = (change.value.text || '').toLowerCase(); // 轉小寫方便比對英文
+              const commentText = (change.value.text || '').toLowerCase();
 
               // 避免機器人回覆自己的留言造成無限迴圈
-              if (change.value.from && change.value.from.id === entry.id) {
+              if (change.value.from && change.value.from.id === igAccountId) {
                 continue;
               }
 
-              // 比對留言內容是否符合 KEYWORD_RULES 裡的任何一組關鍵字
+              // 比對留言內容是否符合 KEYWORD_RULES
               const matchedRule = KEYWORD_RULES.find(rule =>
                 rule.keywords.some(kw => commentText.includes(kw.toLowerCase()))
               );
 
-              // 如果有符合的關鍵字，就發送對應的私人回覆（Private Reply）
+              // 發送私人回覆（帶入 igAccountId）
               if (matchedRule && commentId) {
-                await sendPrivateReply(commentId, matchedRule.reply);
+                await sendPrivateReply(igAccountId, commentId, matchedRule.reply);
               }
             }
           }
         }
       }
 
-      // 必須在 20 秒內回傳 200 OK 給 Meta，否則 Meta 會重複發送通知
       return res.status(200).send('EVENT_RECEIVED');
     } catch (error) {
       console.error('處理 Webhook 發生錯誤:', error);
@@ -70,9 +70,10 @@ export default async function handler(req, res) {
   return res.status(405).send('Method Not Allowed');
 }
 
-// === 呼叫 Instagram Graph API 發送留言私人回覆 ===
-async function sendPrivateReply(commentId, messageText) {
-  const url = `https://graph.facebook.com/v21.0/me/messages`;
+// === 呼叫 Graph API 發送留言私人回覆 ===
+async function sendPrivateReply(igAccountId, commentId, messageText) {
+  // 針對 EAA 權杖使用 graph.facebook.com 搭配實際 IG 商業帳號 ID
+  const url = `https://graph.facebook.com/v21.0/${igAccountId}/messages`;
 
   const response = await fetch(url, {
     method: 'POST',
