@@ -2,6 +2,11 @@ const KV_URL = process.env.KV_REST_API_URL || process.env.STORAGE_REST_API_URL;
 const KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.STORAGE_REST_API_TOKEN;
 const RULES_KEY = 'ig_auto_reply_rules';
 
+function getCleanToken() {
+  const raw = process.env.IG_ACCESS_TOKEN || '';
+  return raw.trim().replace(/^["']|["']$/g, '');
+}
+
 async function kvGet(key) {
   if (!KV_URL || !KV_TOKEN) return null;
   try {
@@ -72,11 +77,16 @@ module.exports = async function handler(req, res) {
       }
     }
 
-    // 1B. 讀取 IG 最新貼文清單（使用 Instagram 商業登入專用端點）
+    // 1B. 讀取 IG 最新貼文清單
     if (action === 'posts' && req.method === 'GET') {
+      const token = getCleanToken();
+      if (!token) {
+        return res.status(400).json({ error: '尚未在 Vercel 環境變數設定 IG_ACCESS_TOKEN' });
+      }
+
       try {
         const mediaRes = await fetch(
-          `https://graph.instagram.com/v21.0/me/media?fields=id,caption,media_type,permalink,timestamp&limit=20&access_token=${process.env.IG_ACCESS_TOKEN}`
+          `https://graph.instagram.com/v21.0/me/media?fields=id,caption,media_type,permalink,timestamp&limit=20&access_token=${encodeURIComponent(token)}`
         );
         const mediaData = await mediaRes.json();
         if (!mediaRes.ok) {
@@ -146,7 +156,6 @@ module.exports = async function handler(req, res) {
                 // 2. 發送第一階段私訊（附帶確認按鈕）
                 if (matchedRule.askConfirmText) {
                   await sendConfirmPrivateReply(
-                    igAccountId,
                     commentId,
                     matchedRule.askConfirmText,
                     `CONFIRM_${matchedRule.id}`
@@ -172,7 +181,7 @@ module.exports = async function handler(req, res) {
               }
 
               if (confirmedRule && confirmedRule.finalLinkReply && senderId) {
-                await sendFinalLinkMessage(igAccountId, senderId, confirmedRule.finalLinkReply);
+                await sendFinalLinkMessage(senderId, confirmedRule.finalLinkReply);
               }
             }
           }
@@ -190,11 +199,12 @@ module.exports = async function handler(req, res) {
 };
 
 async function replyToPublicComment(commentId, replyText) {
-  const url = `https://graph.facebook.com/v21.0/${commentId}/replies`;
+  const token = getCleanToken();
+  const url = `https://graph.instagram.com/v21.0/${commentId}/replies`;
   const response = await fetch(url, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${process.env.IG_ACCESS_TOKEN}`,
+      Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json'
     },
     body: JSON.stringify({ message: replyText })
@@ -203,12 +213,13 @@ async function replyToPublicComment(commentId, replyText) {
   if (!response.ok) console.error('公開留言回覆失敗:', data);
 }
 
-async function sendConfirmPrivateReply(igAccountId, commentId, text, payload) {
-  const url = `https://graph.facebook.com/v21.0/${igAccountId}/messages`;
+async function sendConfirmPrivateReply(commentId, text, payload) {
+  const token = getCleanToken();
+  const url = `https://graph.instagram.com/v21.0/me/messages`;
   const response = await fetch(url, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${process.env.IG_ACCESS_TOKEN}`,
+      Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json'
     },
     body: JSON.stringify({
@@ -229,12 +240,13 @@ async function sendConfirmPrivateReply(igAccountId, commentId, text, payload) {
   if (!response.ok) console.error('第一階段私訊發送失敗:', data);
 }
 
-async function sendFinalLinkMessage(igAccountId, recipientUserId, finalText) {
-  const url = `https://graph.facebook.com/v21.0/${igAccountId}/messages`;
+async function sendFinalLinkMessage(recipientUserId, finalText) {
+  const token = getCleanToken();
+  const url = `https://graph.instagram.com/v21.0/me/messages`;
   const response = await fetch(url, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${process.env.IG_ACCESS_TOKEN}`,
+      Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json'
     },
     body: JSON.stringify({
