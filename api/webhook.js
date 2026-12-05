@@ -1,7 +1,6 @@
 const KV_URL = process.env.KV_REST_API_URL || process.env.STORAGE_REST_API_URL;
 const KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.STORAGE_REST_API_TOKEN;
 const RULES_KEY = 'ig_auto_reply_rules';
-const IG_ACCOUNT_KEY = 'ig_business_account_id';
 
 async function kvGet(key) {
   if (!KV_URL || !KV_TOKEN) return null;
@@ -57,6 +56,7 @@ module.exports = async function handler(req, res) {
       return res.status(401).json({ error: '管理密碼錯誤或尚未在 Vercel 設定 ADMIN_PASSWORD' });
     }
 
+    // 1A. 讀取或儲存貼文規則
     if (action === 'rules') {
       if (req.method === 'GET') {
         const rules = await getRules();
@@ -72,27 +72,11 @@ module.exports = async function handler(req, res) {
       }
     }
 
+    // 1B. 讀取 IG 最新貼文清單（使用 Instagram 商業登入專用端點）
     if (action === 'posts' && req.method === 'GET') {
       try {
-        let igAccountId = await kvGet(IG_ACCOUNT_KEY);
-        if (!igAccountId) {
-          const pagesRes = await fetch(
-            `https://graph.facebook.com/v21.0/me/accounts?fields=instagram_business_account&access_token=${process.env.IG_ACCESS_TOKEN}`
-          );
-          const pagesData = await pagesRes.json();
-          const pageWithIg = (pagesData.data || []).find(p => p.instagram_business_account?.id);
-          if (pageWithIg) {
-            igAccountId = pageWithIg.instagram_business_account.id;
-            await kvSet(IG_ACCOUNT_KEY, igAccountId);
-          }
-        }
-        if (!igAccountId) {
-          return res.status(400).json({
-            error: '尚未取得 IG 商業帳號 ID，請先在任一貼文留一則測試言讓系統自動記錄帳號 ID。'
-          });
-        }
         const mediaRes = await fetch(
-          `https://graph.facebook.com/v21.0/${igAccountId}/media?fields=id,caption,media_type,permalink,timestamp&limit=20&access_token=${process.env.IG_ACCESS_TOKEN}`
+          `https://graph.instagram.com/v21.0/me/media?fields=id,caption,media_type,permalink,timestamp&limit=20&access_token=${process.env.IG_ACCESS_TOKEN}`
         );
         const mediaData = await mediaRes.json();
         if (!mediaRes.ok) {
@@ -128,9 +112,6 @@ module.exports = async function handler(req, res) {
 
         for (const entry of body.entry || []) {
           const igAccountId = entry.id;
-          if (igAccountId) {
-            kvSet(IG_ACCOUNT_KEY, igAccountId).catch(() => {});
-          }
 
           // 【情境 A】貼文下方新留言
           for (const change of entry.changes || []) {
@@ -141,6 +122,7 @@ module.exports = async function handler(req, res) {
 
               console.log('收到留言 - 貼文 Media ID:', incomingMediaId, '內容:', commentText);
 
+              // 排除自己帳號的留言，避免無限迴圈
               if (change.value.from && change.value.from.id === igAccountId) {
                 continue;
               }
@@ -154,12 +136,14 @@ module.exports = async function handler(req, res) {
               });
 
               if (matchedRule && commentId) {
+                // 1. 公開罐頭留言輪播
                 const publicList = (matchedRule.publicReplies || []).filter(t => t.trim());
                 if (publicList.length > 0) {
                   const randomReply = publicList[Math.floor(Math.random() * publicList.length)];
                   await replyToPublicComment(commentId, randomReply);
                 }
 
+                // 2. 發送第一階段私訊（附帶確認按鈕）
                 if (matchedRule.askConfirmText) {
                   await sendConfirmPrivateReply(
                     igAccountId,
