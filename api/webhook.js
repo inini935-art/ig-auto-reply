@@ -1,7 +1,7 @@
 const KV_URL = process.env.KV_REST_API_URL || process.env.STORAGE_REST_API_URL;
 const KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.STORAGE_REST_API_TOKEN;
 const RULES_KEY = 'ig_auto_reply_rules';
-const IG_ACCOUNT_KEY = 'ig_business_account_id_clean';
+const HARDCODED_IG_ID = '17841473546365817';
 
 function getCleanToken() {
   const raw = process.env.IG_ACCESS_TOKEN || '';
@@ -39,23 +39,6 @@ async function kvSet(key, value) {
     body: JSON.stringify(payload)
   });
   return res.ok;
-}
-
-async function getIgAccountId(token) {
-  const cached = cleanId(await kvGet(IG_ACCOUNT_KEY));
-  if (cached && /^\d+$/.test(cached)) return cached;
-
-  const pagesRes = await fetch(
-    `https://graph.facebook.com/v21.0/me/accounts?fields=instagram_business_account&access_token=${encodeURIComponent(token)}`
-  );
-  const pagesData = await pagesRes.json();
-  const pageWithIg = (pagesData.data || []).find(p => p.instagram_business_account?.id);
-  if (pageWithIg) {
-    const foundId = cleanId(pageWithIg.instagram_business_account.id);
-    await kvSet(IG_ACCOUNT_KEY, foundId);
-    return foundId;
-  }
-  return '';
 }
 
 async function getRules() {
@@ -100,7 +83,7 @@ module.exports = async function handler(req, res) {
       }
     }
 
-    // 1B. 讀取 IG 最新貼文清單（使用 EAA 權杖對應的 graph.facebook.com 端點）
+    // 1B. 讀取 IG 最新貼文清單（直接使用你的 IG 商業帳號 ID）
     if (action === 'posts' && req.method === 'GET') {
       const token = getCleanToken();
       if (!token) {
@@ -108,15 +91,8 @@ module.exports = async function handler(req, res) {
       }
 
       try {
-        const igAccountId = await getIgAccountId(token);
-        if (!igAccountId) {
-          return res.status(400).json({
-            error: '無法透過粉絲專頁找到連結的 IG 商業帳號，請確認 EAA 權杖有勾選 pages_show_list 與 instagram_basic 權限。'
-          });
-        }
-
         const mediaRes = await fetch(
-          `https://graph.facebook.com/v21.0/${igAccountId}/media?fields=id,caption,media_type,permalink,timestamp&limit=20&access_token=${encodeURIComponent(token)}`
+          `https://graph.facebook.com/v21.0/${HARDCODED_IG_ID}/media?fields=id,caption,media_type,permalink,timestamp&limit=20&access_token=${encodeURIComponent(token)}`
         );
         const mediaData = await mediaRes.json();
         if (!mediaRes.ok) {
@@ -151,10 +127,7 @@ module.exports = async function handler(req, res) {
         const activeRules = allRules.filter(r => r.enabled !== false);
 
         for (const entry of body.entry || []) {
-          const igAccountId = cleanId(entry.id);
-          if (igAccountId && /^\d+$/.test(igAccountId)) {
-            kvSet(IG_ACCOUNT_KEY, igAccountId).catch(() => {});
-          }
+          const igAccountId = cleanId(entry.id) || HARDCODED_IG_ID;
 
           // 【情境 A】貼文下方新留言
           for (const change of entry.changes || []) {
