@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IG 自動回覆控制中心</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+  <!-- 登入畫面 -->
+  <div id="loginBox" class="max-w-md mx-auto mt-24 bg-white p-8 rounded-2xl shadow-sm border border-slate-200">
+    <h1 class="text-2xl font-bold text-slate-900 mb-2">IG 自動回覆控制中心</h1>
+    <p class="text-sm text-slate-500 mb-6">請輸入在 Vercel 設定的管理密碼（ADMIN_PASSWORD）</p>
+    <input id="pwdInput" type="password" placeholder="輸入管理密碼..." class="w-full px-4 py-2.5 border border-slate-300 rounded-xl mb-4 focus:outline-none focus:ring-2 focus:ring-pink-500" />
+    <button onclick="login()" class="w-full bg-gradient-to-r from-pink-500 to-purple-600 text-white font-semibold py-2.5 rounded-xl hover:opacity-95 transition">進入控制中心</button>
+    <p id="loginErr" class="text-red-500 text-sm mt-3 hidden"></p>
+  </div>
+
+  <!-- 主管理介面 -->
+  <div id="mainApp" class="max-w-4xl mx-auto py-10 px-4 hidden">
+    <div class="flex flex-wrap items-center justify-between gap-4 mb-8">
+      <div>
+        <h1 class="text-2xl font-bold text-slate-900">IG 貼文自動回覆與導流設定</h1>
+        <p class="text-sm text-slate-500 mt-1">支援指定貼文過濾、公開罐頭留言輪播、兩段式私訊確認給連結</p>
+      </div>
+      <button onclick="openModal()" class="bg-pink-600 hover:bg-pink-700 text-white font-medium px-5 py-2.5 rounded-xl shadow-sm transition">+ 新增貼文規則</button>
+    </div>
+
+    <!-- 規則列表 -->
+    <div id="rulesList" class="space-y-4"></div>
+  </div>
+
+  <!-- 新增/編輯規則彈窗 -->
+  <div id="ruleModal" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 z-50 overflow-y-auto">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-6 md:p-8 shadow-xl my-8">
+      <h2 id="modalTitle" class="text-xl font-bold mb-5">新增自動回覆規則</h2>
+      <input type="hidden" id="editId" />
+
+      <div class="space-y-4 text-sm">
+        <div>
+          <label class="block font-semibold mb-1">1. 規則名稱（方便自己辨識）</label>
+          <input id="ruleName" type="text" placeholder="例如：東京自由行攻略貼文" class="w-full px-3.5 py-2 border border-slate-300 rounded-lg" />
+        </div>
+
+        <div>
+          <label class="block font-semibold mb-1">2. 指定貼文 ID（選填，留空代表「所有貼文」皆適用）</label>
+          <input id="mediaId" type="text" placeholder="輸入純數字貼文 Media ID（留空則全帳號通用）" class="w-full px-3.5 py-2 border border-slate-300 rounded-lg" />
+          <p class="text-xs text-slate-400 mt-1">提示：若有多篇活動要各自回覆不同連結，可在此填入該貼文的 Media ID（可在 Vercel Logs 的留言封包中看到 media.id）。</p>
+        </div>
+
+        <div>
+          <label class="block font-semibold mb-1">3. 觸發關鍵字（多個關鍵字請用逗號隔開）</label>
+          <input id="keywords" type="text" placeholder="例如：+1, 路線, 連結" class="w-full px-3.5 py-2 border border-slate-300 rounded-lg" />
+        </div>
+
+        <div>
+          <label class="block font-semibold mb-1">4. 貼文下方公開罐頭回覆（每行一句，系統隨機挑一句回覆拉高觸及）</label>
+          <textarea id="publicReplies" rows="3" placeholder="已私訊你囉！請去查看訊息匣（沒看到記得點陌生訊息）✨&#10;傳給你囉！快去私訊收件匣看看吧 📩&#10;收到！資訊已經幫你送到私訊囉 👇" class="w-full px-3.5 py-2 border border-slate-300 rounded-lg"></textarea>
+        </div>
+
+        <div>
+          <label class="block font-semibold mb-1">5. 第一階段私訊（請對方確認已完成，系統會自動附上「✅ 我已完成，領取連結」按鈕）</label>
+          <textarea id="askConfirmText" rows="3" placeholder="哈囉！感謝留言 💛 請確認你已經「追蹤帳號」並「按讚貼文」，點擊下方按鈕我就立刻把專屬連結傳給你！" class="w-full px-3.5 py-2 border border-slate-300 rounded-lg"></textarea>
+        </div>
+
+        <div>
+          <label class="block font-semibold mb-1">6. 第二階段私訊（粉絲點擊確認按鈕後，真正發送的資訊與連結）</label>
+          <textarea id="finalLinkReply" rows="3" placeholder="太棒了！這是你要的專屬整理與連結 👉 https://..." class="w-full px-3.5 py-2 border border-slate-300 rounded-lg"></textarea>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-3 mt-6 pt-4 border-t">
+        <button onclick="closeModal()" class="px-4 py-2 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50">取消</button>
+        <button onclick="saveRule()" class="px-5 py-2 rounded-lg bg-pink-600 text-white font-semibold hover:bg-pink-700">儲存並立即生效</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let password = localStorage.getItem('ig_admin_pwd') || '';
+    let rules = [];
+
+    if (password) {
+      document.getElementById('pwdInput').value = password;
+      login();
+    }
+
+    async function login() {
+      const pwd = document.getElementById('pwdInput').value.trim();
+      if (!pwd) return;
+      const res = await fetch('/api/webhook?action=rules', {
+        headers: { 'x-admin-password': pwd }
+      });
+      if (res.ok) {
+        password = pwd;
+        localStorage.setItem('ig_admin_pwd', pwd);
+        const data = await res.json();
+        rules = data.rules || [];
+        document.getElementById('loginBox').classList.add('hidden');
+        document.getElementById('mainApp').classList.remove('hidden');
+        renderRules();
+      } else {
+        const err = document.getElementById('loginErr');
+        err.textContent = '密碼錯誤，請確認 Vercel 環境變數 ADMIN_PASSWORD';
+        err.classList.remove('hidden');
+      }
+    }
+
+    function renderRules() {
+      const container = document.getElementById('rulesList');
+      if (rules.length === 0) {
+        container.innerHTML = '<div class="bg-white p-10 rounded-2xl border border-dashed border-slate-300 text-center text-slate-500">目前還沒有設定任何規則，點擊右上角「+ 新增貼文規則」開始建立！</div>';
+        return;
+      }
+      container.innerHTML = rules.map(r => `
+        <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div class="space-y-1.5">
+            <div class="flex items-center gap-2.5">
+              <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full ${r.enabled !== false ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}">
+                ${r.enabled !== false ? '運作中' : '已暫停'}
+              </span>
+              <h3 class="font-bold text-lg text-slate-900">${r.name || '未命名規則'}</h3>
+              <span class="text-xs text-slate-400 bg-slate-100 px-2 py-0.5 rounded">${r.mediaId ? '指定貼文: ' + r.mediaId : '全貼文通用'}</span>
+            </div>
+            <p class="text-sm text-slate-600">關鍵字：${(r.keywords || []).map(k => `<span class="inline-block bg-pink-50 text-pink-700 px-2 py-0.5 rounded font-medium mr-1">${k}</span>`).join('')}</p>
+            <p class="text-xs text-slate-500 truncate max-w-xl">最終連結回覆：${r.finalLinkReply || ''}</p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button onclick="toggleRule('${r.id}')" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 hover:bg-slate-50">
+              ${r.enabled !== false ? '暫停' : '啟用'}
+            </button>
+            <button onclick="editRule('${r.id}')" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700">編輯</button>
+            <button onclick="deleteRule('${r.id}')" class="px-3 py-1.5 text-xs font-medium rounded-lg bg-red-50 hover:bg-red-100 text-red-600">刪除</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function openModal(rule = null) {
+      document.getElementById('editId').value = rule ? rule.id : '';
+      document.getElementById('modalTitle').textContent = rule ? '編輯自動回覆規則' : '新增自動回覆規則';
+      document.getElementById('ruleName').value = rule ? rule.name : '';
+      document.getElementById('mediaId').value = rule ? (rule.mediaId || '') : '';
+      document.getElementById('keywords').value = rule ? (rule.keywords || []).join(', ') : '';
+      document.getElementById('publicReplies').value = rule ? (rule.publicReplies || []).join('\n') : '';
+      document.getElementById('askConfirmText').value = rule ? (rule.askConfirmText || '') : '';
+      document.getElementById('finalLinkReply').value = rule ? (rule.finalLinkReply || '') : '';
+      document.getElementById('ruleModal').classList.remove('hidden');
+      document.getElementById('ruleModal').classList.add('flex');
+    }
+
+    function closeModal() {
+      document.getElementById('ruleModal').classList.add('hidden');
+      document.getElementById('ruleModal').classList.remove('flex');
+    }
+
+    function editRule(id) {
+      const r = rules.find(item => item.id === id);
+      if (r) openModal(r);
+    }
+
+    async function saveRule() {
+      const id = document.getElementById('editId').value || Date.now().toString();
+      const newRule = {
+        id,
+        enabled: true,
+        name: document.getElementById('ruleName').value.trim(),
+        mediaId: document.getElementById('mediaId').value.trim(),
+        keywords: document.getElementById('keywords').value.split(/[,，]/).map(s => s.trim()).filter(Boolean),
+        publicReplies: document.getElementById('publicReplies').value.split('\n').map(s => s.trim()).filter(Boolean),
+        askConfirmText: document.getElementById('askConfirmText').value.trim(),
+        finalLinkReply: document.getElementById('finalLinkReply').value.trim()
+      };
+
+      const idx = rules.findIndex(r => r.id === id);
+      if (idx >= 0) {
+        newRule.enabled = rules[idx].enabled;
+        rules[idx] = newRule;
+      } else {
+        rules.unshift(newRule);
+      }
+      await syncToServer();
+      closeModal();
+    }
+
+    async function toggleRule(id) {
+      const r = rules.find(item => item.id === id);
+      if (r) {
+        r.enabled = r.enabled === false;
+        await syncToServer();
+      }
+    }
+
+    async function deleteRule(id) {
+      if (!confirm('確定要刪除這條規則嗎？')) return;
+      rules = rules.filter(item => item.id !== id);
+      await syncToServer();
+    }
+
+    async function syncToServer() {
+      const res = await fetch('/api/webhook?action=rules', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-password': password
+        },
+        body: JSON.stringify({ rules })
+      });
+      if (res.ok) {
+        renderRules();
+      } else {
+        alert('儲存失敗，請檢查網路或資料庫設定');
+      }
+    }
+  </script>
+</body>
+</html>
