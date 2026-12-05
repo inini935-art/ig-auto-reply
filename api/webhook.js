@@ -67,6 +67,25 @@ async function saveRules(rules) {
 module.exports = async function handler(req, res) {
   const action = req.query.action;
 
+  // === 0. 一鍵啟用 IG 帳號私訊與留言 Webhook 訂閱 ===
+  if (action === 'subscribe') {
+    const token = getCleanToken();
+    if (!token) {
+      return res.status(400).json({ error: '尚未設定 IG_ACCESS_TOKEN' });
+    }
+    const base = getApiBase(token);
+    const target = token.startsWith('IGAA') ? 'me' : HARDCODED_IG_ID;
+    const subRes = await fetch(
+      `${base}/${target}/subscribed_apps?subscribed_fields=comments,messages&access_token=${encodeURIComponent(token)}`,
+      { method: 'POST' }
+    );
+    const subData = await subRes.json();
+    return res.status(subRes.status).json({
+      tokenType: token.startsWith('IGAA') ? 'IGAA (Instagram Login)' : 'EAA (Facebook Login)',
+      metaResponse: subData
+    });
+  }
+
   // === 1. 管理後台 API ===
   if (action === 'rules' || action === 'posts') {
     const adminPwd = process.env.ADMIN_PASSWORD;
