@@ -21,7 +21,7 @@
     <div class="flex flex-wrap items-center justify-between gap-4 mb-8">
       <div>
         <h1 class="text-2xl font-bold text-slate-900">IG 貼文自動回覆與導流設定</h1>
-        <p class="text-sm text-slate-500 mt-1">支援一鍵載入 IG 貼文、公開罐頭留言輪播、留言關鍵字直接私訊給連結</p>
+        <p class="text-sm text-slate-500 mt-1">支援搜尋與指定 IG 貼文、公開罐頭留言輪播、留言關鍵字直接私訊給連結</p>
       </div>
       <div class="flex gap-2">
         <button onclick="logout()" class="px-4 py-2.5 text-sm rounded-xl border border-slate-300 text-slate-600 hover:bg-slate-100">登出</button>
@@ -49,13 +49,14 @@
 
         <div>
           <div class="flex items-center justify-between mb-1">
-            <label class="font-semibold">2. 指定貼文（僅從下拉選單選取，留空代表全貼文通用）</label>
+            <label class="font-semibold">2. 指定貼文 <span class="text-red-500">*必填</span>（可先搜尋貼文關鍵字，再從下拉選單點選）</label>
             <button type="button" onclick="loadIgPosts()" id="loadPostsBtn" class="text-xs bg-purple-50 text-purple-700 hover:bg-purple-100 px-2.5 py-1 rounded-md font-medium">🔄 重新載入貼文清單</button>
           </div>
-          <select id="postSelector" class="w-full px-3.5 py-2 border border-slate-300 rounded-lg bg-slate-50 text-slate-800 focus:outline-none focus:ring-2 focus:ring-pink-500">
-            <option value="">-- 全部貼文通用（不指定單一貼文） --</option>
+          <input id="postSearchInput" type="text" oninput="handlePostSearch()" placeholder="輸入貼文文案關鍵字或日期（例如：東京、2025-11）篩選貼文..." class="w-full px-3.5 py-2 border border-slate-300 rounded-lg mb-2 focus:outline-none focus:ring-2 focus:ring-pink-500" />
+          <select id="postSelector" required class="w-full px-3.5 py-2 border border-slate-300 rounded-lg bg-slate-50 text-slate-800 focus:outline-none focus:ring-2 focus:ring-pink-500">
+            <option value="">-- 請選擇一篇特定貼文 --</option>
           </select>
-          <p id="postLoadMsg" class="text-xs text-slate-400 mt-1">已隱藏純數字欄位避免誤觸，請直接從上方下拉選單切換指定貼文。</p>
+          <p id="postLoadMsg" class="text-xs text-slate-400 mt-1">已移除「全部貼文通用」選項，請先搜尋或直接從下拉選單指定貼文。</p>
         </div>
 
         <div>
@@ -166,7 +167,7 @@
         } else {
           cachedPosts = Array.isArray(data.posts) ? data.posts : [];
           renderPostOptions(currentVal);
-          msg.textContent = `已載入最近 ${cachedPosts.length} 篇貼文，請從上方下拉選單點選（不可手動修改數字）。`;
+          msg.textContent = `已載入最近 ${cachedPosts.length} 篇貼文，可輸入上方關鍵字搜尋或直接點選。`;
           msg.className = 'text-xs text-emerald-600 mt-1';
         }
       } catch (e) {
@@ -177,17 +178,40 @@
       }
     }
 
+    function handlePostSearch() {
+      const currentVal = document.getElementById('postSelector').value;
+      renderPostOptions(currentVal);
+    }
+
     function renderPostOptions(selectedId = '') {
       const selector = document.getElementById('postSelector');
-      let optionsHtml = '<option value="">-- 全部貼文通用（不指定單一貼文） --</option>' +
-        cachedPosts.map(p => {
-          const title = (p.caption || '無文字貼文').replace(/\n/g, ' ').slice(0, 32);
+      const query = (document.getElementById('postSearchInput').value || '').trim().toLowerCase();
+
+      const filteredPosts = cachedPosts.filter(p => {
+        if (!query) return true;
+        const caption = (p.caption || '').toLowerCase();
+        const date = (p.timestamp || '').toLowerCase();
+        const id = String(p.id || '').toLowerCase();
+        return caption.includes(query) || date.includes(query) || id.includes(query);
+      });
+
+      let optionsHtml = '<option value="">-- 請選擇一篇特定貼文 --</option>' +
+        filteredPosts.map(p => {
+          const fullText = (p.caption || '無文字貼文').replace(/\n/g, ' ');
+          const title = fullText.slice(0, 36);
           const date = p.timestamp ? p.timestamp.slice(0, 10) : '';
-          return `<option value="${p.id}">[${date}] ${title}... (ID: ${p.id})</option>`;
+          return `<option value="${p.id}">[${date}] ${title}${fullText.length > 36 ? '...' : ''} (ID: ${p.id})</option>`;
         }).join('');
 
-      if (selectedId && !cachedPosts.some(p => p.id === selectedId)) {
-        optionsHtml += `<option value="${selectedId}">[已指定貼文] ID: ${selectedId}</option>`;
+      if (selectedId && !filteredPosts.some(p => p.id === selectedId)) {
+        const matchedOrigin = cachedPosts.find(p => p.id === selectedId);
+        if (matchedOrigin) {
+          const title = (matchedOrigin.caption || '無文字貼文').replace(/\n/g, ' ').slice(0, 36);
+          const date = matchedOrigin.timestamp ? matchedOrigin.timestamp.slice(0, 10) : '';
+          optionsHtml += `<option value="${selectedId}">[目前已選] [${date}] ${title}... (ID: ${selectedId})</option>`;
+        } else {
+          optionsHtml += `<option value="${selectedId}">[目前已選貼文] ID: ${selectedId}</option>`;
+        }
       }
 
       selector.innerHTML = optionsHtml;
@@ -209,7 +233,7 @@
                 ${r.enabled !== false ? '運作中' : '已暫停'}
               </span>
               <h3 class="font-bold text-lg text-slate-900">${r.name || '未命名規則'}</h3>
-              <span class="text-xs text-slate-500 bg-slate-100 px-2 py-0.5 rounded">${r.mediaId ? '指定貼文: ' + r.mediaId : '全貼文通用'}</span>
+              <span class="text-xs text-slate-500 bg-slate-100 px-2 py-0.5 rounded">${r.mediaId ? '指定貼文: ' + r.mediaId : '未指定貼文'}</span>
             </div>
             <p class="text-sm text-slate-600">關鍵字：${(r.keywords || []).map(k => `<span class="inline-block bg-pink-50 text-pink-700 px-2 py-0.5 rounded font-medium mr-1">${k}</span>`).join('')}</p>
             <p class="text-xs text-slate-500 truncate max-w-xl">私訊回覆：${getCombinedDmReply(r)}</p>
@@ -229,6 +253,7 @@
       document.getElementById('editId').value = rule ? rule.id : '';
       document.getElementById('modalTitle').textContent = rule ? '編輯自動回覆規則' : '新增自動回覆規則';
       document.getElementById('ruleName').value = rule ? (rule.name || '') : '';
+      document.getElementById('postSearchInput').value = '';
 
       const targetMediaId = rule ? (rule.mediaId || '') : '';
       renderPostOptions(targetMediaId);
@@ -257,9 +282,15 @@
 
     async function saveRule() {
       rules = normalizeRules(rules);
+      const mediaId = document.getElementById('postSelector').value.trim();
       const keywordsRaw = document.getElementById('keywords').value.trim();
       const publicRaw = document.getElementById('publicReplies').value.trim();
       const finalLinkReply = document.getElementById('finalLinkReply').value.trim();
+
+      if (!mediaId) {
+        alert('請先在第 2 項選擇要套用的特定貼文！');
+        return;
+      }
 
       if (!keywordsRaw || !publicRaw || !finalLinkReply) {
         alert('請確認第 3 至第 5 項必填欄位皆已填寫完整！');
@@ -271,7 +302,7 @@
         id,
         enabled: true,
         name: document.getElementById('ruleName').value.trim(),
-        mediaId: document.getElementById('postSelector').value,
+        mediaId,
         keywords: keywordsRaw.split(/[,，]/).map(s => s.trim()).filter(Boolean),
         publicReplies: publicRaw.split('\n').map(s => s.trim()).filter(Boolean),
         askConfirmText: '',
