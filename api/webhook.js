@@ -1,15 +1,15 @@
 // 1. 【關鍵字與私訊對照表】未來新增活動只要在這裡加一行即可！
 const KEYWORD_RULES = [
   {
-    keywords: ['路線', '地圖', '行程'],
+    keywords: ['test路線'],
     reply: '哈囉！這是你索取的專屬旅遊路線與地圖整理 👉 https://你的連結1'
   },
   {
-    keywords: ['優惠', '折扣', '團購'],
+    keywords: ['test優惠', 'test折扣', 'test團購'],
     reply: '感謝支持！專屬粉絲限時優惠碼是【EMILY2026】，結帳連結在這裡 👉 https://你的連結2'
   },
   {
-    keywords: ['+1', '連結'],
+    keywords: ['test+1', 'test連結'],
     reply: '收到你的 +1 囉！你要的資訊傳給你了 👉 https://你的連結3'
   }
 ];
